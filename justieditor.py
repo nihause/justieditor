@@ -1534,7 +1534,10 @@ class Janela(QMainWindow):
             return
         j = telas_ia.Formalizar(self, lista, so_corrigir)
         if j.exec() == QDialog.DialogCode.Accepted:
-            self.mesa.reescrever(j.escolhidos())
+            novos = j.escolhidos()
+            self.mesa.reescrever(novos)
+            self.statusBar().showMessage("A IA mudou %d %s. Ctrl+Z desfaz." % (
+                len(novos), "parágrafo" if len(novos) == 1 else "parágrafos"), 8000)
 
     def tornar_padrao(self):
         try:

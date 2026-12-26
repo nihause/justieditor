@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Versão do programa e de onde vêm as atualizações. A etiqueta da Release é v<VERSAO>-d<DIST>."""
 VERSAO = "0.86"
-DIST = 2
+DIST = 3
 NOME_VERSAO = "%s dist %d" % (VERSAO, DIST)
 ETIQUETA = "v%s-d%d" % (VERSAO, DIST)
 REPOSITORIO = "nihause/justieditor"

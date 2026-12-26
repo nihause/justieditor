@@ -88,7 +88,7 @@ NOITE = {"#ffffff": "#1b2333", "#26324a": "#e3e9f4", "#e6eaf1": "#2a3449", "#6b7
          "#e6eefb": "#2c3b58", "#d3e1f8": "#354768", "#dbe7fb": "#2f4470", "#9dbdf0": "#4d71b3",
          "#174fb0": "#3c78d8", "#cfd7e3": "#3b4964", "#5b6880": "#a3b0c6", "#a5afbf": "#66738b",
          "#b3bdcc": "#4a5873", "#8e9bb0": "#64748f", "#d5dce6": "#3b4964", "#33415c": "#d5deed",
-         "#b4bccb": "#56627a", "#aab4c4": "#5d6a83"}
+         "#b4bccb": "#56627a", "#aab4c4": "#5d6a83", "#15803d": "#4ade80", "#b91c1c": "#f87171", "#b45309": "#fbbf24"}
 
 
 def tom(cor):
@@ -202,6 +202,18 @@ QScrollArea, #rolagem { background:transparent; }
 #alerta { color:#d0531f; font-weight:600; }
 QProgressBar { background:#d5dce6; border:0; border-radius:3px; }
 QProgressBar::chunk { background:#1d5fd1; border-radius:3px; }
+#andamento { background:#ffffff; border:1px solid #dde3ec; border-radius:10px; }
+#estado { font-size:17px; font-weight:700; color:#1d5fd1; }
+#estado[tom="bom"], #selo[tom="bom"] { color:#15803d; }
+#estado[tom="achou"], #selo[tom="achou"] { color:#b45309; }
+#estado[tom="ruim"], #selo[tom="ruim"] { color:#b91c1c; }
+#selo { font-size:14px; font-weight:600; color:#5b6880; }
+#porcento { font-size:17px; font-weight:700; color:#26324a; }
+#vazio { color:#6b778d; font-size:14px; }
+#barra_ia { border-radius:7px; }
+#barra_ia::chunk { border-radius:7px; }
+#barra_ia[tom="bom"]::chunk, #barra_ia[tom="achou"]::chunk { background:#15803d; }
+#barra_ia[tom="ruim"]::chunk { background:#b91c1c; }
 #recentes { background:#ffffff; }
 #limpa { border:0; border-radius:0; background:transparent; }
 #titulo_pagina { font-size:19px; font-weight:600; }

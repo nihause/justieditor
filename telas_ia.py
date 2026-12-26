@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """Janelas da IA: Configurar IA, Configurar Formalizar e a conferência do Formalizar."""
 import threading
+import time
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
@@ -15,6 +16,21 @@ def _texto(t, nome=""):
     r.setWordWrap(True)
     r.setTextFormat(Qt.TextFormat.PlainText)
     return r
+
+
+def _tom(w, tom):
+    """Cor do texto ou da barra: "" trabalhando, bom, achou ou ruim."""
+    w.setProperty("tom", tom)
+    w.style().unpolish(w)
+    w.style().polish(w)
+
+
+def _quantos(n, um="parágrafo", varios="parágrafos"):
+    return "%d %s" % (n, um if n == 1 else varios)
+
+
+def _duracao(s):
+    return _quantos(max(1, round(s)), "segundo", "segundos") if s < 90 else _quantos(round(s / 60), "minuto", "minutos")
 
 
 class _Fio(QObject):
@@ -170,17 +186,45 @@ class Formalizar(QDialog):
         self.parar = threading.Event()
         v = QVBoxLayout(self)
         v.setContentsMargins(18, 16, 18, 14)
-        self.estado = _texto("Preparando...")
+        self.feitos, self.falhas, self.motivo, self.acabou = 0, 0, "", False
+        self.inicio = self.desde = time.monotonic()
+        self.tempos = []                            # [(segundos, letras)] do que já veio, para calcular o resto
+        cabeca = QFrame()
+        cabeca.setObjectName("andamento")
+        a = QVBoxLayout(cabeca)
+        a.setContentsMargins(16, 13, 16, 13)
+        a.setSpacing(8)
+        h = QHBoxLayout()
+        self.estado, self.porcento = _texto("Começando...", "estado"), QLabel("0%")
+        self.porcento.setObjectName("porcento")
+        h.addWidget(self.estado, 1)
+        h.addWidget(self.porcento)
+        a.addLayout(h)
         self.barra = QProgressBar()
-        self.barra.setRange(0, len(paragrafos))
+        self.barra.setObjectName("barra_ia")
+        self.barra.setRange(0, 1000)
         self.barra.setTextVisible(False)
-        self.barra.setFixedHeight(6)
-        v.addWidget(self.estado)
-        v.addWidget(self.barra)
+        self.barra.setFixedHeight(14)
+        a.addWidget(self.barra)
+        self.agora = _texto("", "sobre_fraco")
+        a.addWidget(self.agora)
+        h = QHBoxLayout()
+        h.setSpacing(22)
+        self.selos = [QLabel() for _ in range(3)]   # com mudança, já certos, sem resposta
+        for s in self.selos:
+            s.setObjectName("selo")
+            h.addWidget(s)
+        h.addStretch(1)
+        a.addLayout(h)
+        v.addWidget(cabeca)
         dentro = QWidget()
         dentro.setObjectName("rolagem")
         self.lista = QVBoxLayout(dentro)
         self.lista.setSpacing(10)
+        self.vazio = _texto("", "vazio")
+        self.vazio.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.vazio.setMinimumHeight(150)
+        self.lista.addWidget(self.vazio)
         self.lista.addStretch(1)
         rol = QScrollArea()
         rol.setWidgetResizable(True)
@@ -188,7 +232,8 @@ class Formalizar(QDialog):
         rol.setWidget(dentro)
         v.addWidget(rol, 1)
         h = QHBoxLayout()
-        h.addWidget(_texto("Confira antes de aceitar. Você pode corrigir o texto novo aqui mesmo.", "sobre_fraco"), 1)
+        self.dica = _texto("Confira antes de aceitar. Você pode corrigir o texto novo aqui mesmo.", "sobre_fraco")
+        h.addWidget(self.dica, 1)
         self.interromper, self.sair = QPushButton("Parar"), QPushButton("Cancelar")
         self.aceitar = QPushButton("Aplicar marcados")
         for b in (self.interromper, self.sair, self.aceitar):
@@ -202,7 +247,12 @@ class Formalizar(QDialog):
         self.fio = _Fio(self)
         self.fio.veio.connect(self._chegou)
         self.finished.connect(lambda *_: self.parar.set())
-        self._andamento(0)
+        self.relogio = QTimer(self)
+        self.relogio.timeout.connect(self._andar)
+        self.relogio.start(250)
+        self.vazio.setText("Os parágrafos %s vão aparecer aqui, um por um." % (
+            "com erro" if so_corrigir else "reescritos"))
+        self._andamento()
         cfg = ia.ler()
 
         def f(mandar):
@@ -218,34 +268,109 @@ class Formalizar(QDialog):
             mandar(("fim", 0, ""))
         self.fio.rodar(f)
 
-    def _andamento(self, i):
-        self.barra.setValue(i)
-        self.estado.setText("%s parágrafo %d de %d. O primeiro demora mais." % (
-            "Corrigindo" if self.so_corrigir else "Formalizando", min(i + 1, len(self.paragrafos)), len(self.paragrafos)))
+    def _andamento(self):
+        """Título, trecho em andamento e contagem. A barra anda em _andar()."""
+        total, n = len(self.paragrafos), min(self.feitos + 1, len(self.paragrafos))
+        if not self.parar.is_set():
+            self.estado.setText("%s parágrafo %d de %d" % (
+                "Procurando erros no" if self.so_corrigir else "Reescrevendo o", n, total))
+        achados = sum(c[1] is not None for c in self.cartoes)
+        for s, texto, tom in zip(self.selos, (
+                _quantos(achados, "com erro", "com erro") if self.so_corrigir else _quantos(achados, "reescrito", "reescritos"),
+                _quantos(self.iguais, "sem erro", "sem erro") if self.so_corrigir else _quantos(self.iguais, "já estava bom", "já estavam bons"),
+                _quantos(self.falhas, "sem resposta", "sem resposta")), ("achou" if self.so_corrigir else "bom", "bom", "ruim")):
+            s.setText(texto)
+            _tom(s, tom if not texto.startswith("0 ") else "")
+        self.selos[2].setVisible(self.falhas > 0)
+        self._andar()
+
+    def _previsto(self, letras):
+        """Segundos que um parágrafo deste tamanho deve levar, pelo que já foi visto."""
+        if not self.tempos:
+            return 12 + letras / 25
+        return max(1.0, sum(t for t, _ in self.tempos) / max(1, sum(n for _, n in self.tempos)) * letras)
+
+    def _andar(self):
+        """A IA só responde no fim de cada parágrafo. Dentro dele a barra anda pelo tempo previsto, sem completar."""
+        if self.acabou or self.feitos >= len(self.paragrafos):
+            return
+        total, passou = len(self.paragrafos), time.monotonic() - self.desde
+        texto = self.paragrafos[self.feitos][1]
+        previsto = self._previsto(len(texto))
+        parte = (self.feitos + 0.9 * passou / (passou + previsto * 0.6)) / total
+        self.barra.setValue(max(self.barra.value(), int(parte * 1000)))
+        self.porcento.setText("%d%%" % (self.barra.value() // 10))
+        trecho = " ".join(texto.split())
+        linha = "“%s”   Há %d s neste parágrafo." % (trecho[:70] + ("..." if len(trecho) > 70 else ""), passou)
+        if self.tempos and total - self.feitos > 1 and not self.parar.is_set():
+            falta = max(0, previsto - passou) + sum(self._previsto(len(t)) for _, t in self.paragrafos[self.feitos + 1:])
+            linha += " Faltam cerca de %s." % (_quantos(round(falta / 60), "minuto", "minutos") if falta >= 90 else
+                                               _quantos(max(5, round(falta / 5) * 5), "segundo", "segundos"))
+        elif not self.tempos:
+            linha += " O primeiro demora mais."
+        self.agora.setText(linha)
 
     def _parar(self):
         self.parar.set()
         self.interromper.setEnabled(False)
         self.estado.setText("Parando depois deste parágrafo...")
 
+    def _fim(self):
+        """Diz com todas as letras o que aconteceu. Parágrafo que não foi lido nunca conta como certo."""
+        self.acabou = True
+        self.relogio.stop()
+        self.interromper.hide()
+        total, achados = len(self.paragrafos), sum(c[1] is not None for c in self.cartoes)
+        lidos = achados + self.iguais
+        faltou = total - lidos
+        self._andamento()
+        if faltou == 0:
+            self.barra.setValue(1000)
+        else:
+            self.barra.setValue(max(20, lidos * 1000 // total))
+        self.porcento.setText("%d%%" % (lidos * 100 // total))
+        if achados:
+            tom = "achou" if self.so_corrigir else "bom"
+            texto = ("Pronto. Achei erro em %s." if self.so_corrigir else "Pronto. %s para conferir.") % _quantos(achados)
+        elif faltou == 0:
+            tom, texto = "bom", "Pronto. Nenhum erro encontrado." if self.so_corrigir else "Pronto. O texto já estava bom."
+        else:
+            tom, texto = "", "Parado."
+        if faltou and self.motivo:                  # erro da IA vale mais que o resto
+            tom, texto = "ruim", "A IA parou com erro." if not achados else "Achei mudança em %s, mas a IA falhou no resto." % _quantos(achados)
+        elif faltou and achados:
+            texto = "Parado. Achei mudança em %s." % _quantos(achados)
+        for w in (self.estado, self.barra):
+            _tom(w, tom)
+        self.estado.setText(texto)
+        linha = "Conferi %d de %s em %s." % (lidos, _quantos(total), _duracao(time.monotonic() - self.inicio))
+        if faltou:
+            linha += " %s." % _quantos(faltou, "não foi conferido", "não foram conferidos")
+        if achados:
+            linha += " Confira abaixo e clique em Aplicar marcados."
+        self.agora.setText(linha)
+        if not self.cartoes:
+            self.vazio.setText("A IA leu tudo e não mudou nada." if faltou == 0 else "Nada mudou na sua peça.")
+        if not achados:
+            self.dica.setText("")
+            self.aceitar.hide()
+            self.sair.setText("Fechar")
+
     def _chegou(self, x):
         tipo, i, texto = x
         if tipo == "fim":
-            self.interromper.hide()
-            self.barra.hide()
-            erros = [c for c in self.cartoes if c[1] is None]
-            n = len(self.cartoes) - len(erros)
-            t = "Pronto. %s para conferir." % ("1 parágrafo" if n == 1 else "%d parágrafos" % n)
-            if self.iguais:
-                t += " %d já estavam bons." % self.iguais if self.iguais > 1 else " 1 já estava bom."
-            self.estado.setText(t if n or not erros else "Não deu certo.")
+            self._fim()
             return
-        if not self.parar.is_set():
-            self._andamento(i + 1)
+        agora = time.monotonic()
+        if tipo == "novo":
+            self.tempos.append((agora - self.desde, max(1, len(self.paragrafos[i][1]))))
+        self.desde, self.feitos = agora, i + 1
         chave, antes = self.paragrafos[i]
         if tipo == "novo" and texto == antes.strip():
             self.iguais += 1
+            self._andamento()
             return
+        self.vazio.hide()
         q = QFrame()
         q.setObjectName("comparar")
         g = QVBoxLayout(q)
@@ -253,6 +378,7 @@ class Formalizar(QDialog):
             g.addWidget(_texto(texto, "alerta"))
             g.addWidget(_texto(antes[:200], "sobre_fraco"))
             self.cartoes.append((chave, None, None))
+            self.falhas, self.motivo = self.falhas + 1, texto
         else:
             avisos = ia.alertas(antes, texto)
             if self.so_corrigir:
@@ -277,6 +403,8 @@ class Formalizar(QDialog):
             velho = QPlainTextEdit(antes.replace("\u2028", "\n"))
             velho.setReadOnly(True)
             velho.setObjectName("antes")
+            for w in (velho, novo):
+                w.setMaximumHeight(novo.minimumHeight())
             for nome, w in (("Antes", velho), ("Depois", novo)):
                 c = QVBoxLayout()
                 c.addWidget(_texto(nome, "grupo"))
@@ -285,6 +413,7 @@ class Formalizar(QDialog):
             g.addLayout(h)
             self.cartoes.append((chave, marca, novo))
         self.lista.insertWidget(self.lista.count() - 1, q)
+        self._andamento()
         self._contar()
 
     def _contar(self, *_):

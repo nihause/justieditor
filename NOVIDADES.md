@@ -1,7 +1,6 @@
-Correção do papel timbrado.
+Ícone novo e IA mais clara.
 
-- O papel timbrado escolhido agora aparece na folha na hora, na tela e no PDF.
-- O PDF com papel timbrado não depende mais do Word nem do LibreOffice na maioria dos casos.
-- Aceita timbre com imagem, marca d'água, caixa de texto, linha, tabela e número de página.
-- Quando o arquivo escolhido não serve, o aviso explica o motivo e o que fazer.
-- O Word não fica mais aberto escondido depois de gerar um PDF.
+- O ícone do programa agora é um caderno azul.
+- Corrigir e Formalizar mostram uma barra com o andamento, o parágrafo que está sendo lido e o tempo que falta.
+- No fim o programa diz com clareza se achou erro, se não achou nenhum ou se a IA falhou.
+- Parágrafo que a IA não chegou a ler aparece como não conferido.
