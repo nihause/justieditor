@@ -77,6 +77,25 @@ def _passos(casa):
     while time.time() < fim:
         app.processEvents()
     yield "janela na tela", j.isVisible()
+    outra = casa / "Outra peça.docx"
+    dx.Documento().gravar(outra)
+    import threading
+    import unico
+    canal = unico.atender(app, j.receber)
+    pedido = threading.Thread(target=unico._entregar, args=([str(outra)],))
+    pedido.start()                                  # como se o usuário abrisse o programa outra vez
+    fim = time.time() + 15
+    while time.time() < fim and (pedido.is_alive() or len(j.guias) < 2):
+        app.processEvents()
+    canal.close()
+    yield "segunda abertura vira guia", len(j.guias) == 2 and j.doc.caminho == outra
+    import autosalvar
+    autosalvar.INTERVALO = 1
+    QTextCursor(j.doc.texto).insertText("Mudança nova.")
+    fim = time.time() + 10
+    while time.time() < fim and j.doc.texto.isModified():
+        app.processEvents()
+    yield "salva sozinho", dx.Documento(outra).texto.toPlainText().startswith("Mudança nova.") and j.doc.original.exists()
     import urllib.error
     import urllib.request
     try:

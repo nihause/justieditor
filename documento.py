@@ -600,6 +600,7 @@ class Documento:
     def __init__(self, caminho=None):
         self.caminho = Path(caminho) if caminho else None
         self.confirmado = None    # arquivo que o usuário mandou salvar nesta sessão
+        self.original = None      # cópia do arquivo como estava antes da primeira gravação desta sessão
         self._mtime = None
         self.id = uuid.uuid4().hex
         self.nascido = None if caminho else datetime.now(timezone.utc)     # peça nova: não vale a data do timbrado
@@ -611,6 +612,8 @@ class Documento:
         try:
             with zipfile.ZipFile(origem) as z:
                 self.itens = [(i, z.read(i.filename)) for i in z.infolist()]
+            if self.caminho:
+                self._mtime = self.caminho.stat().st_mtime_ns
         except (zipfile.BadZipFile, KeyError):
             raise ErroDocumento("Este arquivo não é um .docx válido. Se for .doc antigo, "
                                 "abra no Word ou no LibreOffice e salve como .docx.")
@@ -1395,7 +1398,9 @@ class Documento:
         if destino.exists() and self.confirmado != destino:
             copias = Path.home() / ".justieditor" / "copias"
             copias.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(destino, copias / ("%s_%s.docx" % (destino.stem, uuid.uuid4().hex[:6])))
+            copia = copias / ("%s_%s.docx" % (destino.stem, uuid.uuid4().hex[:6]))
+            shutil.copy2(destino, copia)
+            self.original = copia
         self.gravar(destino)
         self.confirmado = self.caminho = destino
         self._mtime = destino.stat().st_mtime_ns

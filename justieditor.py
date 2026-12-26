@@ -12,13 +12,13 @@ if __name__ == "__main__" and sys.argv[1:2] == ["--autoteste"]:     # antes dos 
     import autoteste
     os._exit(autoteste.rodar(sys.argv[2:]))
 
-from PySide6.QtCore import QEvent, QLibraryInfo, QMimeData, QPointF, QRectF, QSize, QSizeF, Qt, QTranslator, QUrl, Signal
+from PySide6.QtCore import QEvent, QLibraryInfo, QMimeData, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, QTranslator, QUrl, Signal
 from PySide6.QtGui import (QAction, QActionGroup, QBrush, QColor, QDesktopServices, QFont, QFontDatabase, QIcon,
                            QKeySequence, QPainter, QPen, QTextBlockFormat, QTextCharFormat,
                            QTextCursor, QTextDocument, QTransform)
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFontComboBox,
-                               QGraphicsScene, QGraphicsTextItem, QGraphicsView, QLabel, QMainWindow, QMenu,
-                               QMessageBox, QSlider, QStyle, QStyleOptionGraphicsItem, QToolButton, QVBoxLayout,
+from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFontComboBox, QFrame,
+                               QGraphicsScene, QGraphicsTextItem, QGraphicsView, QHBoxLayout, QLabel, QMainWindow, QMenu,
+                               QMessageBox, QSlider, QStyle, QStyleOptionGraphicsItem, QTabBar, QToolButton, QVBoxLayout,
                                QWidget, QWidgetAction)
 
 import autosalvar
@@ -37,6 +37,7 @@ import registro
 import tabela
 import telas_atualizar
 import telas_ia
+import unico
 from versao import NOME_VERSAO
 
 MIME = "application/x-justieditor"
@@ -126,7 +127,9 @@ class Mesa(QGraphicsView):
 
     def mostrar(self, doc):
         self.realce.usar(None)
-        self.scene().clear()
+        if self.folha is not None:                  # sai da tela, mas continua viva na guia dela
+            self.scene().removeItem(self.folha)
+        self.divisa = self.arrasto = self.marca_listas = None
         self.folha = Folha(doc)
         self.scene().addItem(self.folha)
         doc.texto.documentLayout().documentSizeChanged.connect(self._tamanho)
@@ -134,6 +137,16 @@ class Mesa(QGraphicsView):
         self.realce.usar(doc.texto)
         self.folha.setFocus()
         self.verticalScrollBar().setValue(0)
+
+    def trocar(self, folha):
+        """Volta a mostrar uma peça que já estava aberta em outra guia."""
+        self.realce.usar(None)
+        self.scene().removeItem(self.folha)
+        self.divisa = self.arrasto = self.marca_listas = None
+        self.folha = folha
+        self.scene().addItem(folha)
+        self._tamanho()
+        self.realce.usar(folha.doc.texto)
 
     def _tamanho(self, *_):
         self.folha.prepareGeometryChange()
@@ -925,10 +938,30 @@ class Mesa(QGraphicsView):
         self.aplicar(f)
 
 
+class Guia:
+    """Uma peça aberta."""
+    ultimo = 0
+
+    def __init__(self, janela):
+        Guia.ultimo = self.numero = Guia.ultimo + 1
+        self.doc = self.folha = None
+        self.rolagem, self.recado = 0, ""
+        self.auto = autosalvar.AutoSalvar()
+        self.auto.avisou.connect(lambda t: janela.recado(self, t))
+
+
+def _mesmo(a, b):
+    return bool(a and b) and os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 class Janela(QMainWindow):
+    doc = property(lambda self: self.guia.doc)
+    auto = property(lambda self: self.guia.auto)
+
     def __init__(self):
         super().__init__()
-        self.doc = None
+        self.guia = Guia(self)
+        self.guias, self.fila = [self.guia], []
         self.mesa = Mesa()
         self.busca = busca.Barra(self.mesa)
         centro = QWidget()
@@ -944,8 +977,6 @@ class Janela(QMainWindow):
         self.recentes.sair.connect(self._sair_recentes)
         pilha.addWidget(self.recentes, 1)
         self.setCentralWidget(centro)
-        self.auto = autosalvar.AutoSalvar()
-        self.auto.avisou.connect(lambda t: self.guardado.setText(t))
         self.resize(1100, 860)
         self._montar()
         self.mesa.mudou.connect(self.atualizar)
@@ -972,6 +1003,12 @@ class Janela(QMainWindow):
         novo = ac("novo", "Nova peça", self.novo, "Ctrl+N", "Nova peça no papel timbrado")
         abrir = ac("abrir", "Abrir", self.abrir, "Ctrl+O", "Abrir .docx")
         salvar = ac("salvar", "Salvar", self.salvar, "Ctrl+S", "Salvar em .docx")
+        self.ver_original = ac("original_guia", "Ver original", self.abrir_original,
+                               dica="Abre em outra guia a peça como estava antes de você mexer")
+        self.ver_original.setEnabled(False)
+        ac(None, "Fechar guia", lambda: self.fechar_guia(self.guias.index(self.guia)), "Ctrl+W")
+        ac(None, "Próxima guia", lambda: self._andar_guia(1), "Ctrl+Tab")
+        ac(None, "Guia anterior", lambda: self._andar_guia(-1), "Ctrl+Shift+Tab")
         como = ac("como", "Salvar como", self.salvar_como, "Ctrl+Shift+S")
         gerar = ac("pdf", "Salvar em PDF", self.gerar_pdf, "Ctrl+P")
         desfazer = ac("desfazer", "Desfazer", lambda: self._historico("undo"), "Ctrl+Z")
@@ -1132,7 +1169,7 @@ class Janela(QMainWindow):
         apagar = ac("lixo", "Excluir", lambda: m.aplicar(lambda c: c.removeSelectedText()), dica="Excluir imagem")
 
         fx = self.faixa = faixa.Faixa(ICONE)
-        fx.aba("Arquivo", [("Documento", linhas([bt(a, True) for a in (novo, abrir, salvar, como)])),
+        fx.aba("Arquivo", [("Documento", linhas([bt(a, True) for a in (novo, abrir, salvar, como, self.ver_original)])),
                            ("Protocolo", linhas([bt(gerar, True)])),
                            ("Programa", linhas([bt(a, True) for a in (folha, padrao, nova_versao, sobre)]))])
         fx.aba("Recentes", [])                      # não tem botões: abre a tela inteira
@@ -1171,9 +1208,7 @@ class Janela(QMainWindow):
         fx.abrir("Início")
         for nome, b in fx.abas.items():
             b.toggled.connect(lambda on, n=nome: on and n != "Recentes" and setattr(self, "aba_volta", n))
-        self.titulo = QLabel()
-        self.titulo.setObjectName("nome")
-        for w in (self.titulo, bt(desfazer), bt(refazer), bt(salvar)):
+        for w in (bt(desfazer), bt(refazer), bt(salvar)):
             fx.topo.addWidget(w)
         fx.topo.addSpacing(8)
         self.tema = janelas.ChaveTema(faixa.ESCURO)
@@ -1188,6 +1223,28 @@ class Janela(QMainWindow):
         self.busca.setObjectName("busca")
         self.busca.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.centralWidget().layout().insertWidget(0, fx)
+        self.barra = QTabBar()
+        self.barra.setTabsClosable(True)
+        self.barra.setMovable(True)
+        self.barra.setDrawBase(False)
+        self.barra.setExpanding(False)
+        self.barra.setElideMode(Qt.TextElideMode.ElideMiddle)
+        self.barra.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.barra.setTabData(self.barra.addTab("Sem título"), self.guia.numero)
+        self.barra.currentChanged.connect(lambda i: i >= 0 and self._mostrar(self._da_barra(i)))
+        self.barra.tabBarClicked.connect(lambda i: i >= 0 and self._sair_recentes())
+        self.barra.tabCloseRequested.connect(self.fechar_guia)
+        self.barra.tabMoved.connect(self._arrastada)
+        mais_guia = bt(ac("mais_guia", "", self.novo, dica="Nova peça em outra guia"))
+        fila = QFrame()
+        fila.setObjectName("guias")
+        h = QHBoxLayout(fila)
+        h.setContentsMargins(8, 0, 8, 0)
+        h.setSpacing(4)
+        h.addWidget(self.barra)
+        h.addWidget(mais_guia)
+        h.addStretch(1)
+        self.centralWidget().layout().insertWidget(1, fila)
 
         self.paginas = QLabel()
         self.aviso = QLabel()
@@ -1233,17 +1290,28 @@ class Janela(QMainWindow):
 
     # ---- documento
     def carregar(self, caminho=None, recuperado=None):
-        """recuperado = (original,) quando caminho é uma cópia deixada por uma queda."""
+        """Abre na guia atual. recuperado = (original,) quando caminho é uma cópia deixada por uma queda."""
+        doc = self._ler(caminho)
+        if doc is None:
+            return False
+        self._por(doc, caminho, recuperado)
+        return True
+
+    def _ler(self, caminho):
         try:
-            doc = dx.Documento(caminho)
+            return dx.Documento(caminho)
         except dx.ErroDocumento as e:
             QMessageBox.warning(self, "JustiEditor", str(e))
-            return False
+            return None
+
+    def _por(self, doc, caminho, recuperado):
         if recuperado:
             doc.caminho = Path(recuperado[0]) if recuperado[0] else None
-        self.doc = doc
-        self.guardado.setText("")
+            doc._mtime = None                       # só o Salvar do usuário passa por cima do arquivo
+        self.guia.doc = doc
+        self.recado(self.guia, "")
         self.mesa.mostrar(doc)
+        self.guia.folha = self.mesa.folha
         self.auto.usar(doc)
         if recuperado:
             doc.texto.setModified(True)
@@ -1252,46 +1320,182 @@ class Janela(QMainWindow):
             preferencias.lembrar(caminho, doc.texto.pageCount())
         doc.texto.modificationChanged.connect(self._titulo)
         doc.texto.contentsChanged.connect(self.atualizar)
+        self._situacao()
+
+    def _situacao(self):
+        """Barra de baixo, título e botões de acordo com a guia que está na tela."""
+        self.guardado.setText(self.guia.recado)
         self.aviso.setText("Este arquivo tem %s. Fica preservado, mas a tela pode mostrar diferente do Word."
-                           % ", ".join(sorted(doc.limitacoes)) if doc.limitacoes else "")
+                           % ", ".join(sorted(self.doc.limitacoes)) if self.doc.limitacoes else "")
         self._titulo()
         self.atualizar()
-        return True
+
+    def recado(self, guia, texto):
+        guia.recado = texto
+        if guia is self.guia:
+            self.guardado.setText(texto)
+            self._titulo()
+
+    @staticmethod
+    def _nome(guia):
+        return guia.doc.caminho.name if guia.doc.caminho else "Sem título"
 
     def _titulo(self, *_):
-        nome = self.doc.caminho.name if self.doc.caminho else "Sem título"
-        curto = nome if len(nome) <= 34 else nome[:31] + "..."
-        self.titulo.setText(curto + ("  •  não salvo" if self.doc.texto.isModified() else "") + "   ")
-        self.titulo.setToolTip(str(self.doc.caminho or ""))
-        self.setWindowTitle("%s[*] - JustiEditor" % nome)
-        self.setWindowModified(self.doc.texto.isModified())
+        for i, g in enumerate(self.guias):
+            if g.doc is not None:
+                self.barra.setTabText(i, ("● " if g.doc.texto.isModified() else "") + self._nome(g).replace("&", "&&"))
+                self.barra.setTabToolTip(i, str(g.doc.caminho or "Peça ainda sem nome") + (
+                    "\nTem mudança ainda não salva" if g.doc.texto.isModified() else ""))
+        if self.doc is not None:
+            self.setWindowTitle("%s[*] - JustiEditor" % self._nome(self.guia))
+            self.setWindowModified(self.doc.texto.isModified())
+            self.ver_original.setEnabled(self.doc.original is not None)
 
-    def pode_descartar(self):
-        if not self.doc or not self.doc.texto.isModified():
+    # ---- guias
+    def _da_barra(self, i):
+        return next(g for g in self.guias if g.numero == self.barra.tabData(i))
+
+    def _arrastada(self, *_):
+        self.guias = [self._da_barra(i) for i in range(self.barra.count())]
+
+    def _mostrar(self, guia):
+        """Põe na tela a peça de outra guia, com o cursor e a rolagem de onde estava."""
+        if guia is self.guia:
+            return
+        self.guia.rolagem = self.mesa.verticalScrollBar().value()
+        self.guia = guia
+        i = self.guias.index(guia)
+        if self.barra.currentIndex() != i:
+            self.barra.setCurrentIndex(i)
+        if guia.folha is not None:
+            self.mesa.trocar(guia.folha)
+            self.mesa.verticalScrollBar().setValue(guia.rolagem)
+            self._situacao()
+            self.mesa.setFocus()
+            guia.folha.setFocus()
+
+    def abrir_em_guia(self, caminho=None, recuperado=None):
+        """Abre numa guia nova. Peça que já está aberta só vem para a frente."""
+        nome = recuperado[0] if recuperado else caminho
+        aberta = next((g for g in self.guias if g.doc is not None and _mesmo(g.doc.caminho, nome)), None)
+        if aberta is not None and not (recuperado and not aberta.doc.texto.isModified()):
+            self._mostrar(aberta)
             return True
-        cx = QMessageBox(QMessageBox.Icon.Question, "JustiEditor", "Salvar as alterações antes de continuar?",
-                         parent=self)
-        s = cx.addButton("Salvar", QMessageBox.ButtonRole.AcceptRole)
+        doc = self._ler(caminho)
+        if doc is None:
+            return False
+        d = self.doc
+        if aberta is not None:                      # a cópia recuperada entra no lugar da peça já aberta
+            self._mostrar(aberta)
+        elif caminho is None or d.caminho or d.texto.isModified() or d.texto.characterCount() > 1:
+            g = Guia(self)
+            self.guias.append(g)
+            self.barra.blockSignals(True)
+            self.barra.setTabData(self.barra.addTab(""), g.numero)
+            self.barra.blockSignals(False)
+            self._mostrar(g)
+        self._por(doc, caminho, recuperado)
+        return True
+
+    def _andar_guia(self, passo):
+        self._mostrar(self.guias[(self.guias.index(self.guia) + passo) % len(self.guias)])
+
+    def fechar_guia(self, i):
+        g = self.guias[i]
+        if not self.pode_fechar([g]):
+            return
+        if len(self.guias) == 1:
+            self.carregar()
+            return
+        i = self.guias.index(g)
+        if g is self.guia:
+            self._mostrar(self.guias[i + 1 if i + 1 < len(self.guias) else i - 1])
+        g.auto.encerrar()
+        self.guias.pop(i)
+        self.barra.blockSignals(True)               # a guia da tela já é outra, só a barra encolhe
+        self.barra.removeTab(i)
+        self.barra.setCurrentIndex(self.guias.index(self.guia))
+        self.barra.blockSignals(False)
+        self._titulo()
+
+    def abrir_original(self):
+        """A cópia guardada abre sem nome, para nunca ser gravada por engano no lugar da peça."""
+        if self.doc.original is not None and self.doc.original.exists():
+            if self.abrir_em_guia(self.doc.original, (None,)):
+                self.doc.texto.setModified(False)
+                self.auto.limpar()
+                self.recado(self.guia, "Peça como estava antes das mudanças")
+
+    def receber(self, arquivos):
+        """Alguém tentou abrir outro JustiEditor: os arquivos vêm para cá."""
+        self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self.fila += arquivos or [None]
+        self._atender_fila()
+
+    def _atender_fila(self):
+        if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None:
+            if self.fila:                           # trocar de peça por baixo de uma janela aberta misturaria as duas
+                QTimer.singleShot(400, self._atender_fila)
+            return
+        while self.fila:
+            x = self.fila.pop(0)
+            vazia = next((g for g in self.guias if g.doc is not None and not g.doc.caminho
+                          and not g.doc.texto.isModified() and g.doc.texto.characterCount() <= 1), None)
+            if x is None and vazia is not None:
+                self._mostrar(vazia)
+                self._sair_recentes()
+            elif self.abrir_em_guia(x):
+                self._sair_recentes()
+
+    def pode_fechar(self, guias=None):
+        """Pergunta uma vez só. Salvar grava todas as que têm mudança."""
+        sujas = [g for g in (guias or self.guias) if g.doc is not None and g.doc.texto.isModified()]
+        if not sujas:
+            return True
+        uma = len(sujas) == 1
+        cx = QMessageBox(QMessageBox.Icon.Question, "JustiEditor",
+                         "Deseja salvar as mudanças em \"%s\"?" % self._nome(sujas[0]) if uma else
+                         "%d peças têm mudanças que ainda não foram salvas. Deseja salvar todas?" % len(sujas), parent=self)
+        cx.setTextFormat(Qt.TextFormat.PlainText)
+        if not uma:
+            cx.setInformativeText("\n".join("• " + self._nome(g) for g in sujas[:12]) +
+                                  ("\n• e mais %d" % (len(sujas) - 12) if len(sujas) > 12 else ""))
+        s = cx.addButton("Salvar" if uma else "Salvar todas", QMessageBox.ButtonRole.AcceptRole)
         n = cx.addButton("Não salvar", QMessageBox.ButtonRole.DestructiveRole)
         x = cx.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
         cx.setDefaultButton(s)
         cx.setEscapeButton(x)
         cx.exec()
-        return self.salvar() if cx.clickedButton() is s else cx.clickedButton() is n
+        if cx.clickedButton() is not s:
+            return cx.clickedButton() is n
+        for g in sujas:
+            if g.doc.texto.isModified():            # pode ter sido salva sozinha com a pergunta aberta
+                self._mostrar(g)
+                if not self.salvar():
+                    return False                    # desistiu ou não deu para gravar: nada fecha
+        return True
+
+    def encerrar(self):
+        canal = getattr(QApplication.instance(), "canal", None)
+        if canal is not None:
+            canal.close()                           # quem abrir agora espera este sair e abre o seu
+        for g in self.guias:
+            g.auto.encerrar()
 
     def novo(self):
-        if self.pode_descartar():
-            self.carregar()
+        self.abrir_em_guia()
 
     def _pasta(self):
         return self.doc.caminho.parent if self.doc and self.doc.caminho else Path.home()
 
     def abrir(self, pasta=None):
-        if not self.pode_descartar():
-            return
-        nome, _ = QFileDialog.getOpenFileName(self, "Abrir", pasta or str(self._pasta()), "Documento do Word (*.docx *.DOCX)")
-        if nome and self.carregar(nome):
-            self._sair_recentes()
+        nomes, _ = QFileDialog.getOpenFileNames(self, "Abrir", pasta or str(self._pasta()), "Documento do Word (*.docx *.DOCX)")
+        for nome in nomes:
+            if self.abrir_em_guia(nome):
+                self._sair_recentes()
 
     def salvar(self):
         return self._gravar(self.doc.caminho) if self.doc.caminho else self.salvar_como()
@@ -1315,6 +1519,10 @@ class Janela(QMainWindow):
         return self._gravar(destino) if destino else False
 
     def _gravar(self, destino):
+        if any(g is not self.guia and g.doc is not None and _mesmo(g.doc.caminho, destino) for g in self.guias):
+            QMessageBox.warning(self, "JustiEditor", "Este arquivo está aberto em outra guia. Feche a outra guia ou "
+                                                     "escolha outro nome.")
+            return False
         try:
             self.doc.salvar(destino)
         except OSError as e:
@@ -1324,8 +1532,7 @@ class Janela(QMainWindow):
         preferencias.lembrar(destino, self.doc.texto.pageCount())
         self.auto.limpar()
         self.auto.revisao = self.doc.texto.revision()
-        self.guardado.setText("")
-        self._titulo()
+        self.recado(self.guia, "")
         self.statusBar().showMessage("Salvo em %s" % destino, 5000)
         return True
 
@@ -1370,10 +1577,9 @@ class Janela(QMainWindow):
             cx.exec()
             if cx.clickedButton() is nao:
                 autosalvar.apagar(base)
-            elif cx.clickedButton() is sim and self.carregar(base.with_suffix(".docx"), (original,)):
+            elif cx.clickedButton() is sim and self.abrir_em_guia(base.with_suffix(".docx"), (original,)):
                 if self.auto.base.with_suffix(".docx").exists():
                     autosalvar.apagar(base)         # já está guardada na sessão nova
-                return
 
     # ---- formatação
     def _historico(self, qual):
@@ -1500,9 +1706,8 @@ class Janela(QMainWindow):
         if not os.path.exists(caminho):
             QMessageBox.warning(self, "JustiEditor", "Não achei este arquivo. Ele pode ter mudado de lugar ou de nome."
                                                      "\n\n%s" % caminho)
-        elif self.pode_descartar():
-            if self.carregar(caminho):
-                self._sair_recentes()
+        elif self.abrir_em_guia(caminho):
+            self._sair_recentes()
 
     def _recentes(self, ligado):
         """Troca a folha pela tela Recentes, e o contrário."""
@@ -1532,8 +1737,8 @@ class Janela(QMainWindow):
             QMessageBox.information(self, "JustiEditor", motivo or "Não há texto para a IA revisar aqui. Ponha o cursor "
                                     "num parágrafo ou selecione o trecho.")
             return
-        j = telas_ia.Formalizar(self, lista, so_corrigir)
-        if j.exec() == QDialog.DialogCode.Accepted:
+        j, guia = telas_ia.Formalizar(self, lista, so_corrigir), self.guia
+        if j.exec() == QDialog.DialogCode.Accepted and self.guia is guia:
             novos = j.escolhidos()
             self.mesa.reescrever(novos)
             self.statusBar().showMessage("A IA mudou %d %s. Ctrl+Z desfaz." % (
@@ -1574,10 +1779,10 @@ class Janela(QMainWindow):
             aba.hide()
 
     def closeEvent(self, e):
-        if not self.pode_descartar():
+        if not self.pode_fechar():
             e.ignore()
             return
-        self.auto.encerrar()
+        self.encerrar()
         e.accept()
 
 
@@ -1609,14 +1814,18 @@ def preparar(app):
 
 class Programa(QApplication):
     """No Mac o arquivo clicado chega por evento, e não na linha de comando."""
-    janela = pedido = None
+    janela = None
+
+    def __init__(self, args):
+        super().__init__(args)
+        self.pedidos = []
 
     def event(self, e):
         if e.type() == QEvent.Type.FileOpen and e.file():
             if self.janela is None:
-                self.pedido = e.file()
-            elif self.janela.pode_descartar() and self.janela.carregar(e.file()):
-                self.janela._sair_recentes()
+                self.pedidos.append(e.file())
+            else:
+                self.janela.receber([e.file()])
             return True
         return super().event(e)
 
@@ -1638,22 +1847,39 @@ def ambiente():
 def main():
     ambiente()
     if sys.argv[1:2] == ["--versao"]:
-        print(NOME_VERSAO)
+        print(NOME_VERSAO, flush=True)
         return 0
     app = Programa(sys.argv)
+    arquivos = [os.path.abspath(x) for x in sys.argv[1:] if not x.startswith("-")]
+    while True:
+        como, trava = unico.entrar(arquivos)
+        if como == "entregue":
+            return 0
+        if como == "primeiro":
+            break
+        r = QMessageBox.warning(None, "JustiEditor", "O JustiEditor já está aberto, mas não respondeu. Ele pode estar "
+                                "gerando um PDF.\n\nTentar de novo?",
+                                QMessageBox.StandardButton.Retry | QMessageBox.StandardButton.Cancel)
+        if r != QMessageBox.StandardButton.Retry:
+            return 0
     preparar(app)
     j = Janela()
+    app.trava, app.canal = trava, unico.atender(app, j.receber)
     app.processEvents()
-    arquivo = app.pedido or (sys.argv[1] if len(sys.argv) > 1 else None)
-    if not j.carregar(arquivo) and not j.carregar():
+    if not j.carregar():
         return 1
+    for x in app.pedidos + arquivos:
+        j.abrir_em_guia(x)
     app.janela = j
     j.showMaximized()
     j.atualizacao.ligar()
     j.oferecer_recuperacao()
     if dx.FONTE not in QFontDatabase.families():
         j.aviso.setText("Bookman Old Style não está instalada. O arquivo sai certo, mas a paginação aqui pode variar.")
-    return app.exec()
+    codigo = app.exec()
+    if trava is not None:
+        trava.unlock()
+    return codigo
 
 
 if __name__ == "__main__":

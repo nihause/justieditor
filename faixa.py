@@ -64,6 +64,8 @@ DESENHOS = {
     "sem_bordas": "M4 4h.01 M8 4h.01 M12 4h.01 M16 4h.01 M20 4h.01 M4 8h.01 M4 12h.01 M4 16h.01 M4 20h.01 M20 8h.01 M20 12h.01 M20 16h.01 M20 20h.01 M8 20h.01 M12 20h.01 M16 20h.01 M12 8h.01 M12 12h.01 M12 16h.01 M8 12h.01 M16 12h.01",
     "cabecalho": "M3 5h18v14H3z M3 10h18 M9 10v9 M15 10v9 M6 7.500h12",
     "igualar": "M3 4v16 M12 4v16 M21 4v16 M5.500 12h4 M14.500 12h4",
+    "mais_guia": "M12 6v12 M6 12h12",
+    "original_guia": "M6 3h8l5 5v13H6z M14 3v5h5 M9 14h6 M9 14l2.500-2.500 M9 14l2.500 2.500",
     "left": "M4 6h16 M4 10h10 M4 14h16 M4 18h10",
     "center": "M4 6h16 M7 10h10 M4 14h16 M7 18h10",
     "right": "M4 6h16 M10 10h10 M4 14h16 M10 18h10",
@@ -97,7 +99,8 @@ def tom(cor):
 
 def folha_de_estilo():
     texto = ESTILO.replace("BRANCO", "white").replace(
-        "SETA", (Path(__file__).resolve().parent / "icones" / ("seta_escura.svg" if ESCURO else "seta.svg")).as_posix())
+        "SETA", (Path(__file__).resolve().parent / "icones" / ("seta_escura.svg" if ESCURO else "seta.svg")).as_posix()).replace(
+        "FECHAR", (Path(__file__).resolve().parent / "icones" / "fechar.svg").as_posix())
     return re.sub("#[0-9a-f]{6}", lambda m: tom(m.group()), texto)
 
 
@@ -150,6 +153,13 @@ QWidget { color:#26324a; }
 #pagina { background:#f7f9fc; border-bottom:1px solid #dde3ec; }
 #grupo { color:#7a869b; font-size:11px; }
 #risco { background:#dde3ec; }
+#guias { background:#f7f9fc; border-bottom:1px solid #dde3ec; }
+QTabBar { background:#f7f9fc; }
+QTabBar::tab { background:#f7f9fc; color:#5b6880; border:0; border-bottom:3px solid transparent; padding:7px 10px; min-width:90px; max-width:230px; }
+QTabBar::tab:selected { background:#ffffff; color:#1d5fd1; border-bottom-color:#f08a12; }
+QTabBar::tab:hover { color:#1d5fd1; }
+QTabBar::close-button { image:url("FECHAR"); subcontrol-position:right; }
+QTabBar::close-button:hover { background:#d3e1f8; border-radius:4px; }
 QToolButton { border:1px solid transparent; border-radius:6px; padding:4px; background:transparent; }
 QToolButton:hover { background:#e6eefb; }
 QToolButton:pressed { background:#d3e1f8; }

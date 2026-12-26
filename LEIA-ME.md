@@ -25,8 +25,10 @@ Antes de regravar um arquivo que já existia, o original é copiado para
 
 - `corretor.py`: sublinha erros. Botão direito mostra sugestões ou adiciona a palavra. F7 liga e desliga.
 - `busca.py`: Ctrl+F localiza, Ctrl+H substitui.
-- `autosalvar.py`: depois que você clica em Salvar, o arquivo passa a ser salvo sozinho. Antes disso, só
-  é guardada uma cópia de recuperação, para não sobrescrever uma peça antiga aberta como base.
+- `autosalvar.py`: peça que já tem arquivo é salva até 30 segundos depois de cada mudança. Antes da primeira
+  gravação o original vai para `copias`, e o botão Ver original abre essa cópia. Peça sem nome fica na recuperação.
+- `unico.py`: só um JustiEditor por usuário. Quem abre depois entrega os arquivos ao que já está aberto, e cada
+  peça vira uma guia (classe `Guia` em `justieditor.py`).
 - `dicionario/`: dicionário VERO (Raimundo Santos Moura e colaboradores, LGPLv3/MPL) e `extras.txt`,
   com termos do escritório. As palavras que você adiciona ficam em `.justieditor/palavras.txt`.
 

@@ -127,20 +127,20 @@ class Atualizar(QObject):
 
     def _instalar(self, pacote):
         self.ocupado = False
-        while autosalvar.outras_abertas(self.janela.auto.base):
+        while autosalvar.outras_abertas(*(g.auto.base for g in self.janela.guias)):
             r = QMessageBox.question(self.janela, "JustiEditor", "Há outra janela do JustiEditor aberta. Salve e feche a "
                                      "outra, depois clique em Repetir.",
                                      QMessageBox.StandardButton.Retry | QMessageBox.StandardButton.Cancel)
             if r != QMessageBox.StandardButton.Retry:
                 return
-        if not self.janela.pode_descartar():
+        if not self.janela.pode_fechar():
             return
         try:
             atualizador.aplicar(pacote)
         except (atualizador.ErroAtualizacao, OSError) as e:
             QMessageBox.warning(self.janela, "JustiEditor", str(e))
             return
-        self.janela.auto.encerrar()
+        self.janela.encerrar()
         QApplication.exit(0)
 
 
