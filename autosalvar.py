@@ -1,0 +1,125 @@
+# -*- coding: utf-8 -*-
+"""Salvamento automático.
+
+Só regrava o arquivo da peça depois que o usuário clicou em Salvar nesta sessão. Antes
+disso (peça nova, ou peça antiga aberta para servir de base) guarda uma cópia de
+recuperação à parte, para nunca sobrescrever o original sem querer.
+"""
+import json
+import time
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from PySide6.QtCore import QLockFile, QObject, QTimer, Signal
+
+PASTA = Path.home() / ".justieditor" / "recuperacao"
+PAUSA, MAXIMO = 4, 30       # grava após 4 s sem digitar, ou no máximo a cada 30 s
+
+
+def _trava(base):
+    t = QLockFile(str(base.with_suffix(".lock")))
+    t.setStaleLockTime(0)   # só considera abandonada se o programa dono não existe mais
+    return t
+
+
+class AutoSalvar(QObject):
+    avisou = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        PASTA.mkdir(parents=True, exist_ok=True)
+        self.base = PASTA / uuid.uuid4().hex
+        self.trava = _trava(self.base)
+        self.trava.tryLock(0)
+        self.doc, self.desde, self.revisao = None, None, None
+        self.relogio = QTimer(self)
+        self.relogio.setSingleShot(True)
+        self.relogio.timeout.connect(self.gravar)
+
+    def usar(self, doc):
+        self.limpar()
+        self.doc = doc
+        self.revisao = doc.texto.revision()
+        doc.texto.contentsChanged.connect(self._mudou)
+
+    def _mudou(self):
+        if self.doc is None or not self.doc.texto.isModified() or self.doc.texto.revision() == self.revisao:
+            return
+        agora = time.monotonic()
+        self.desde = self.desde or agora
+        if not self.relogio.isActive() or agora - self.desde < MAXIMO - PAUSA:
+            self.relogio.start(PAUSA * 1000)
+
+    def gravar(self):
+        self.desde = None
+        d = self.doc
+        if d is None or not d.texto.isModified():
+            return
+        self.revisao = d.texto.revision()
+        hora = datetime.now().strftime("%H:%M")
+        motivo = ""
+        if d.confirmado and d.confirmado == d.caminho:
+            if d.mudou_fora():
+                motivo = " O arquivo foi alterado por outro programa e não foi sobrescrito."
+            else:
+                try:
+                    d.salvar(d.caminho)
+                    self.limpar()
+                    self.avisou.emit("Salvo automaticamente às %s" % hora)
+                    return
+                except OSError:
+                    motivo = " O arquivo está aberto em outro programa."
+        try:
+            d.gravar(self.base.with_suffix(".docx"))
+            self.base.with_suffix(".json").write_text(json.dumps(
+                {"original": str(d.caminho) if d.caminho else None, "hora": time.time()}), encoding="utf-8")
+            self.avisou.emit("Cópia de recuperação às %s.%s" % (hora, motivo))
+        except OSError as e:
+            self.avisou.emit("Não consegui guardar a cópia de recuperação: %s" % e)
+
+    def limpar(self):
+        self.relogio.stop()
+        self.desde = None
+        apagar(self.base)
+
+    def encerrar(self):
+        self.limpar()
+        self.doc = None
+        self.trava.unlock()
+
+
+def apagar(base):
+    for ext in (".docx", ".json"):
+        base.with_suffix(ext).unlink(missing_ok=True)
+
+
+def outras_abertas(minha):
+    """Quantas outras janelas do JustiEditor estão abertas neste computador."""
+    n = 0
+    for f in PASTA.glob("*.lock"):
+        if f.stem != minha.name:
+            t = _trava(f)
+            if t.tryLock(0):
+                t.unlock()
+            else:
+                n += 1
+    return n
+
+
+def pendentes():
+    """Cópias deixadas por uma sessão que caiu: [(base, original, hora)], mais novas primeiro."""
+    achados = []
+    for j in PASTA.glob("*.json"):
+        base = j.with_suffix("")
+        t = _trava(base)
+        if not t.tryLock(0):
+            continue                                # é de outra janela ainda aberta
+        t.unlock()
+        try:
+            d = json.loads(j.read_text(encoding="utf-8"))
+            if base.with_suffix(".docx").exists():
+                achados.append((base, d.get("original"), float(d.get("hora", 0))))
+        except (OSError, ValueError):
+            continue
+    return sorted(achados, key=lambda x: -x[2])

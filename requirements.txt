@@ -1,0 +1,4 @@
+PySide6-Essentials>=6.8
+lxml>=5
+spylls>=0.1.7
+certifi>=2024.7

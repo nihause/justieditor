@@ -1,0 +1,12 @@
+O JustiEditor usa estes componentes livres, cada um com a sua licença:
+
+Qt 6 e PySide6 (LGPL 3)                     https://www.qt.io  https://doc.qt.io/qtforpython
+lxml (BSD), libxml2 e libxslt (MIT)         https://lxml.de
+spylls (MPL 2.0)                            https://github.com/zverok/spylls
+Python (PSF)                                https://www.python.org
+certifi (MPL 2.0)                           https://github.com/certifi/python-certifi
+VERO, dicionário pt-BR (LGPL 3 e MPL)       Raimundo Santos Moura e colaboradores, ver a pasta dicionario
+TeX Gyre Bonum (GUST Font License)          ver fontes/GUST-FONT-LICENSE.txt
+
+As bibliotecas Qt ficam em arquivos separados na pasta do programa e podem ser trocadas por outra versão compatível.
+O código do JustiEditor está em https://github.com/nihause/justieditor

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+/pacotes/
+/montagem/
+# O timbrado de um escritório nunca vai para o repositório, que é público
+/modelo/*
+!/modelo/branco.docx
+/fontes/BOOKOS*
+*.log
