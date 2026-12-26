@@ -9,7 +9,28 @@ import sys
 import tempfile
 import time
 import traceback
+import zipfile
 from pathlib import Path
+
+
+def _com_timbre(branco, destino):
+    """Um .docx com um timbre de mentira no cabeçalho, feito a partir do papel em branco."""
+    w, r = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    with zipfile.ZipFile(branco) as z:
+        partes = {n: z.read(n).decode("utf-8") for n in z.namelist()}
+    d = partes["word/document.xml"]
+    i = d.index(">", d.index("<w:sectPr")) + 1
+    partes["word/document.xml"] = d[:i] + '<w:headerReference xmlns:r="%s" w:type="default" r:id="rIdT"/>' % r + d[i:]
+    n = "word/_rels/document.xml.rels"
+    partes[n] = partes[n].replace("</Relationships>", '<Relationship Id="rIdT" Type="%s/header" Target="header9.xml"/></Relationships>' % r)
+    n = "[Content_Types].xml"
+    partes[n] = partes[n].replace("</Types>", '<Override PartName="/word/header9.xml" ContentType="application/vnd.'
+                                  'openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>')
+    partes["word/header9.xml"] = ('<w:hdr xmlns:w="%s"><w:p><w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="48"/></w:rPr>'
+                                  '<w:t>ESCRITÓRIO DE TESTE</w:t></w:r></w:p></w:hdr>' % w)
+    with zipfile.ZipFile(destino, "w") as z:
+        for n, x in partes.items():
+            z.writestr(n, x)
 
 
 def _passos(casa):
@@ -18,7 +39,7 @@ def _passos(casa):
     import papel
     import pdf
     from PySide6.QtCore import QLibraryInfo, QTranslator
-    from PySide6.QtGui import QFontDatabase, QTextCursor
+    from PySide6.QtGui import QFontDatabase, QImage, QPainter, QTextCursor
     J.ambiente()
     app = J.Programa(sys.argv[:1])
     J.preparar(app)
@@ -32,6 +53,19 @@ def _passos(casa):
     yield "grava e relê", dx.Documento(peca).texto.toPlainText().startswith("O réu não pagou a dívida")
     pdf.salvar_pdf(j.doc, saida)
     yield "gera PDF", saida.read_bytes()[:5] == b"%PDF-" and saida.stat().st_size > 1500
+    _com_timbre(papel.BRANCO, casa / "Timbre.docx")
+    papel.escolher(casa / "Timbre.docx")
+    novo = dx.Documento()
+    folha = QImage(400, 566, QImage.Format.Format_RGB32)
+    folha.fill(0xFFFFFFFF)
+    p = QPainter(folha)
+    p.scale(400 / dx.px(novo.largura), 566 / dx.px(novo.altura))
+    pdf.desenhar_fundo(p, novo, 1, 1)
+    p.end()
+    escuros = sum(folha.pixelColor(x, y).lightness() < 128 for x in range(400) for y in range(110))
+    yield "papel timbrado aparece na folha", papel.modelo() != papel.BRANCO and escuros > 40 and not novo.limitacoes
+    pdf.salvar_pdf(novo, saida)
+    yield "PDF com papel timbrado", saida.read_bytes()[:5] == b"%PDF-"
     yield "ícones", not J.QIcon(str(J.ICONE)).pixmap(32, 32).isNull()
     yield "tradução", QTranslator().load("qtbase_pt_BR", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
     yield "fonte livre", "TeX Gyre Bonum" in QFontDatabase.families()

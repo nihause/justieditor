@@ -151,8 +151,7 @@ def escolher_papel(janela):
                      "As peças novas saem no seu papel timbrado." if tem else "As peças novas saem em papel em branco.",
                      parent=janela)
     cx.setInformativeText("Escolha um .docx que tenha o timbre no cabeçalho. Só o cabeçalho e o rodapé são usados, o "
-                          "texto dele não.\n\nO timbre vai no .docx e no PDF. Na tela a folha aparece em branco, e para "
-                          "gerar o PDF é preciso ter o Word ou o LibreOffice.")
+                          "texto dele não. O timbre aparece na folha, no .docx e no PDF.")
     novo = cx.addButton("Escolher .docx", QMessageBox.ButtonRole.AcceptRole)
     branco = cx.addButton("Papel em branco", QMessageBox.ButtonRole.ActionRole) if tem else None
     cx.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
@@ -168,7 +167,16 @@ def escolher_papel(janela):
             papel.guardar()
         else:
             return
-    except (papel.ErroPapel, OSError) as e:
+    except papel.ErroPapel as e:
         QMessageBox.warning(janela, "Papel timbrado", str(e))
         return
-    QMessageBox.information(janela, "Papel timbrado", "Pronto. Vale para as próximas peças.")
+    except Exception as e:                          # nunca falhar calado
+        QMessageBox.warning(janela, "Papel timbrado", "Não consegui trocar o papel timbrado: %s" % e)
+        return
+    if janela.doc.caminho is None and not janela.doc.texto.isModified():
+        janela.carregar()                           # peça nova ainda vazia: já aparece no papel escolhido
+        QMessageBox.information(janela, "Papel timbrado", "Pronto. A folha já está no papel escolhido, e as "
+                                "próximas peças também sairão nele.")
+    else:
+        QMessageBox.information(janela, "Papel timbrado", "Pronto. O papel vale para as próximas peças. A que está "
+                                "aberta fica como estava: clique em Nova peça para usar o papel escolhido.")

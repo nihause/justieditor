@@ -25,6 +25,8 @@ def desenhar_fundo(p, doc, pagina, total):
     """Timbrado e número da página, com a origem do pintor no canto da folha."""
     global _fundo
     if not doc.timbrado:
+        if doc.timbre is not None:
+            doc.timbre.desenhar(p, pagina, total)
         return
     arquivo = papel.imagem()
     if arquivo and (_fundo is None or _fundo[0] != arquivo.stat().st_mtime):
@@ -113,7 +115,7 @@ _PS = """$ErrorActionPreference='Stop'
 $w=New-Object -ComObject Word.Application
 try { $w.Visible=$false; $w.DisplayAlerts=0
   $d=$w.Documents.Open($env:JE_ENTRADA,$false,$true)
-  $d.ExportAsFixedFormat($env:JE_SAIDA,17); $d.Close(0) } finally { $w.Quit(0) }"""
+  $d.ExportAsFixedFormat($env:JE_SAIDA,17); $d.Close([ref]0) } finally { $w.Quit([ref]0) }"""
 
 
 def _pelo_conversor(doc, destino, pasta):

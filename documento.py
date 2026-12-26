@@ -666,14 +666,19 @@ class Documento:
         with zipfile.ZipFile(papel.modelo()) as z:
             midias = {z.read(n) for n in z.namelist() if n.startswith("word/media/")}
         self.timbrado = bool(midias) and midias <= set(self.partes.values()) and papel.imagem() is not None
+        self.timbre = None
         if self.timbrado:
             self.margens["bottom"] = max(self.margens["bottom"], RODAPE_TIMBRADO)
         elif self.sect is not None:
-            for ref in self.sect:
-                if _local(ref) in ("headerReference", "footerReference"):
-                    parte = self.partes.get("word/" + self.rels.get(ref.get("{%s}id" % R), ""))
-                    if parte and (_texto(_parse(parte)).strip() or b"<w:drawing" in parte or b"<w:pict" in parte):
-                        self.limitacoes.add("cabeçalho ou rodapé")
+            import timbre
+            try:
+                self.timbre = timbre.Timbre(self)
+                self.margens["top"], self.margens["bottom"] = self.timbre.topo, self.timbre.base
+                falta = bool(self.timbre.faltou)
+            except Exception:                       # o desenho nunca impede de abrir a peça
+                self.timbre, falta = None, True
+            if falta:
+                self.limitacoes.add("cabeçalho ou rodapé")
 
     def aplicar_pagina(self):
         self.texto.setPageSize(QSizeF(px(self.largura), px(self.altura)))

@@ -3,8 +3,7 @@
 computador dele, em .justieditor/timbrado:
 
   MODELO.DOCX    cabeçalho e rodapé que vão para a peça
-  timbrado.png   desenho da folha para a tela e o PDF (opcional). Sem ele, o timbrado vai no .docx e o
-                 PDF é feito pelo Word ou pelo LibreOffice, mas a tela mostra a folha em branco.
+  timbrado.png   desenho pronto da folha (opcional, das primeiras versões). Sem ele quem desenha é o timbre.py.
 """
 import io
 import os
@@ -59,6 +58,17 @@ def so_papel(origem, com_cabecalho=True):
     sect = corpo.find(W + "sectPr") if corpo is not None else None
     if sect is None:
         raise ErroPapel("Este arquivo não traz a configuração da página.")
+    # No Word a última seção herda da anterior o cabeçalho que ela mesma não traz.
+    tem, herdadas = {(x.tag, x.get(W + "type")) for x in sect}, {}
+    for s in corpo.iter(W + "sectPr"):
+        if s is not sect:
+            herdadas.update({(x.tag, x.get(W + "type")): x for x in s
+                             if x.tag in (W + "headerReference", W + "footerReference")})
+    for k, (chave, x) in enumerate(herdadas.items()):
+        if chave not in tem:
+            sect.insert(k, x)
+    figura = any(True for _ in corpo.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}blip",
+                                          "{urn:schemas-microsoft-com:vml}imagedata"))
     for el in list(corpo):
         if el is not sect:
             corpo.remove(el)
@@ -70,7 +80,10 @@ def so_papel(origem, com_cabecalho=True):
             sect.remove(x)
         refs = []
     elif not refs:
-        raise ErroPapel("Este arquivo não tem cabeçalho nem rodapé. Escolha um .docx com o timbre no cabeçalho.")
+        raise ErroPapel("O papel timbrado não foi trocado.\n\n" + (
+            "O timbre deste arquivo está no meio do texto, e não no cabeçalho. No Word, recorte o timbre, clique duas "
+            "vezes no alto da folha, cole ali, salve e escolha o arquivo de novo." if figura else
+            "Este arquivo não tem cabeçalho nem rodapé. Escolha um .docx com o timbre no cabeçalho."))
     usados = {x.get(R + "id") for x in refs}
     for r in list(rels):
         tipo = r.get("Type", "").rsplit("/", 1)[-1]
